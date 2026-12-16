@@ -1,0 +1,59 @@
+#!/bin/bash
+# git worktree-audit: say which worktrees of the current repo are safe to remove.
+# Read-only apart from "git fetch". Run from anywhere inside a repo or worktree.
+#
+#   safe    clean, and HEAD is in the default branch or is the head of a merged PR
+#   check   merged, but has uncommitted files or local commits the merged PR lacks
+#   active  open PR, no PR, or commits that exist nowhere but here
+#
+# Remove the safe ones:
+#   git worktree-audit | awk -F'\t' '$1 == "safe" {print $NF}' | xargs -n1 git worktree remove
+set -euo pipefail
+
+git fetch --prune --quiet origin
+default=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD || echo origin/main)
+
+# Squash merges leave the branch tip outside the default branch, so merged PRs are
+# the only reliable signal. Without gh, such worktrees are reported as active.
+# shortcut: newest 1000 PRs only, older merged branches show as active; page if that bites.
+prs=""
+if command -v gh > /dev/null; then
+    prs=$(gh pr list --state all --limit 1000 --json number,state,headRefName,headRefOid \
+        --jq '.[] | [.headRefName, .headRefOid, .state, .number] | @tsv' 2> /dev/null || true)
+fi
+
+main=""
+git worktree list --porcelain | awk '
+    /^worktree / { path = substr($0, 10) }
+    /^HEAD /     { head = $2 }
+    /^branch /   { branch = substr($2, 12) }
+    /^$/         { if (path) print path "\t" head "\t" branch; path = ""; branch = "" }
+    END          { if (path) print path "\t" head "\t" branch }
+' | while IFS=$'\t' read -r path head branch; do
+    if [ -z "$main" ]; then main=$path; continue; fi # first entry is the main checkout
+    [ -d "$path" ] || { printf 'check\t-\t-\tdirectory missing, run git worktree prune\t%s\n' "$path"; continue; }
+
+    dirty=$(git -C "$path" status --porcelain | wc -l | tr -d ' ')
+    ahead=$(git -C "$path" rev-list --count "$default..HEAD")
+    size=$(du -sh "$path" 2> /dev/null | cut -f1 | tr -d ' ')
+    pr=$(printf '%s\n' "$prs" | awk -F'\t' -v b="$branch" -v h="$head" \
+        '(b != "" && $1 == b) || $2 == h' | sort -t$'\t' -k4,4nr | head -1)
+    pr_oid=$(printf '%s' "$pr" | cut -f2)
+    pr_state=$(printf '%s' "$pr" | cut -f3)
+    pr_label=-
+    [ -n "$pr" ] && pr_label="#$(printf '%s' "$pr" | cut -f4) $pr_state"
+
+    if [ "$ahead" -eq 0 ] || { [ "$pr_state" = MERGED ] && [ "$pr_oid" = "$head" ]; }; then
+        verdict=safe note="merged"
+    elif [ "$pr_state" = MERGED ]; then
+        verdict=check note="local commits differ from the merged PR head"
+    else
+        verdict=active note="$ahead commit(s) not in $default"
+        [ -n "$(git -C "$path" branch -r --contains HEAD)" ] || note="$note, not pushed"
+    fi
+    if [ "$dirty" -gt 0 ]; then
+        note="$note, $dirty uncommitted file(s)"
+        [ "$verdict" = safe ] && verdict=check
+    fi
+    printf '%s\t%s\t%s\t%s\t%s\n' "$verdict" "$size" "$pr_label" "$note" "$path"
+done | sort -t$'\t' -k1,1r -k5,5
