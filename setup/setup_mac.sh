@@ -160,6 +160,8 @@ install_cli_extras() {
     brew install hub
     brew install git-lfs
     brew install hadolint
+    brew install gitleaks    # scan a repo or its history for committed secrets
+    brew install zizmor      # lint GitHub Actions workflows for security issues
     brew install imagemagick
     brew install pandoc
     brew install scc

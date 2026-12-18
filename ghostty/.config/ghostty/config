@@ -12,6 +12,12 @@ macos-titlebar-style = tabs
 # Shell integration: new tabs/splits inherit the current directory (OSC 7),
 # prompt marks for jump-to-prompt, and sudo support. Auto-detects zsh.
 shell-integration = detect
+# sudo keeps Ghostty's terminfo under sudo. ssh-terminfo installs that terminfo
+# on a remote host on first connect (cached; needs `tic` there) and ssh-env
+# forwards COLORTERM/TERM_PROGRAM; when the install fails, the remote session
+# gets TERM=xterm-256color instead of an unknown xterm-ghostty. Unlisted
+# features keep their defaults.
+shell-integration-features = sudo,ssh-env,ssh-terminfo
 
 # Translucent, blurred window. background-opacity < 1 is what makes the blur
 # visible; alpha-blending keeps text crisp over the translucent background.

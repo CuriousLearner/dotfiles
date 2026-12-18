@@ -16,7 +16,7 @@ export SHELLCHECK_OPTS="-e SC2086 -e SC2012 -e SC2317 -e SC2329"
 # while macOS `file` does not -- an inconsistency that broke CI after files
 # moved into package subdirectories.)
 for f in $(find . -type f -not -iwholename '*.git*' | sort -u); do
-    if file "$f" | grep --quiet shell && head -n1 "$f" | grep --quiet '^#!'; then
+    if grep --quiet shell <<<"$(file "$f")" && grep --quiet '^#!' <<<"$(head -n1 "$f")"; then
         {
             shellcheck "$f" && echo "[OK]: successfully linted $f"
         } || {
@@ -62,7 +62,7 @@ stow_out=$(stow -n -v --target="$stow_home" --dir="$PWD" \
 stow_rc=$?
 set -e
 rm -rf "$stow_home"
-if [ "$stow_rc" -eq 0 ] && ! printf '%s' "$stow_out" | grep -qiE 'conflict|cannot stow|aborted'; then
+if [ "$stow_rc" -eq 0 ] && ! grep -qiE 'conflict|cannot stow|aborted' <<<"$stow_out"; then
     echo "[OK]: all packages stow without conflict"
 else
     echo "[FAIL]: stow dry-run reported problems:"
