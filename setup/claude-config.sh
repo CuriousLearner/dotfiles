@@ -39,24 +39,22 @@ done
 # that step reads; common/sync-plugin-registry.sh keeps those fragments current.
 
 # Overlay settings (an overlay's enabledPlugins for its own plugins, or any
-# private machine-local setting) deep-merge into ~/.claude/settings.local.json:
-# the real, machine-local, never-shared tier Claude merges over the common
-# settings.json symlink (enabledPlugins is unioned across both). Kept out of
-# common so private enable-state never reaches a machine that must not have it.
-# Must stay a real file — Claude skips a symlinked settings.local.json.
-local_settings="$HOME/.claude/settings.local.json"
+# private machine-local setting) deep-merge into ~/.claude/settings.json, the
+# copy link.sh seeded from common. That copy is never written back to common,
+# so private settings never reach a machine that must not have them. Not
+# settings.local.json: Claude Code reads that file only for sessions in $HOME.
+settings="$HOME/.claude/settings.json"
 overlay_settings=()
 for repo in "${present_overlays[@]}"; do
     [ -f "$repo/settings.json" ] && overlay_settings+=("$repo/settings.json")
 done
 if [ "${#overlay_settings[@]}" -gt 0 ]; then
     if command -v jq >/dev/null 2>&1; then
-        srcs=(); [ -f "$local_settings" ] && srcs+=("$local_settings"); srcs+=("${overlay_settings[@]}")
-        merged="$(jq -s 'reduce .[] as $x ({}; . * $x)' "${srcs[@]}")"
-        printf '%s\n' "$merged" > "$local_settings"
-        echo "--> [MERGE]: $local_settings <- ${#overlay_settings[@]} overlay settings"
+        merged="$(jq -s 'reduce .[] as $x ({}; . * $x)' "$settings" "${overlay_settings[@]}")"
+        printf '%s\n' "$merged" > "$settings"
+        echo "--> [MERGE]: $settings <- ${#overlay_settings[@]} overlay settings"
     else
-        echo "--> [WARN]: jq missing; skipped overlay settings.local.json merge" >&2
+        echo "--> [WARN]: jq missing; skipped overlay settings merge" >&2
     fi
 fi
 
@@ -74,10 +72,8 @@ if command -v claude >/dev/null 2>&1; then
         [ -n "$src" ] || continue
         claude plugin marketplace add "$src" </dev/null >/dev/null 2>&1 || true
     done
-    settings_files=("$HOME/.claude/settings.json")
-    [ -f "$local_settings" ] && settings_files+=("$local_settings")
-    jq -rs 'map(.enabledPlugins // {}) | add | to_entries[] | select(.value) | .key' \
-        "${settings_files[@]}" 2>/dev/null | sort -u | while IFS= read -r plug; do
+    jq -r '.enabledPlugins // {} | to_entries[] | select(.value) | .key' \
+        "$settings" 2>/dev/null | sort -u | while IFS= read -r plug; do
         [ -n "$plug" ] || continue
         claude plugin install "$plug" </dev/null >/dev/null 2>&1 || true
     done
