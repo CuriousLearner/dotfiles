@@ -187,6 +187,10 @@
 [rebase]
     autosquash = true
     autostash = true
+[rerere]
+    # Record conflict resolutions and replay them when the same conflict
+    # comes back, e.g. on repeated rebases of a long-lived branch.
+    enabled = true
 [grep]
     lineNumber = true
 [log]
